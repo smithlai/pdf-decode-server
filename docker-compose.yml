@@ -1,0 +1,51 @@
+# API 容器不 publish 任何埠；只有 tailscale sidecar 能在 compose 內部網路連到它，
+# 並以 tailscale serve 在 MagicDNS 全名上提供 HTTPS。
+services:
+  api:
+    build: .
+    image: pdf-decode:local
+    restart: unless-stopped
+    user: "${APP_UID:-10001}:${APP_GID:-10001}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    memswap_limit: 384m
+    cpus: 1.0
+    pids_limit: 128
+    environment:
+      API_KEY_FILE: /run/secrets/api_key
+      PASSWORDS_DIR: /run/passwords
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
+      REQUEST_TIMEOUT_S: ${REQUEST_TIMEOUT_S:-60}
+    volumes:
+      - ./secrets/api_key:/run/secrets/api_key:ro
+      - ./secrets/passwords:/run/passwords:ro   # 一個檔案 = 一組密碼（pw_01、pw_02…；pw_xx.off = 停用）
+    expose: ["8080"]
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+
+  tailscale:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    hostname: ${TS_HOSTNAME:-nas-pdfdecode}
+    env_file: ./tailscale.env          # 內含 TS_AUTHKEY=...（權限 600，不進 Git）
+    environment:
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"             # 不需 TUN／NET_ADMIN
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_EXTRA_ARGS: --advertise-tags=tag:pdfdecode
+    volumes:
+      - ts-state:/var/lib/tailscale
+      - ./config/tailscale-serve.json:/config/serve.json:ro
+    mem_limit: 128m
+    depends_on: [api]
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+
+volumes:
+  ts-state:

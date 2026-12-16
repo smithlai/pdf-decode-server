@@ -1,0 +1,11 @@
+.venv
+.git
+tests
+secrets
+config
+docs
+scripts
+tailscale.env
+.env
+*.pdf
+__pycache__

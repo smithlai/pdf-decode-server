@@ -1,0 +1,9 @@
+{
+  "tagOwners": {
+    "tag:pdfdecode": ["autogroup:admin"],
+    "tag:muse": ["autogroup:admin"]
+  },
+  "acls": [
+    { "action": "accept", "src": ["tag:muse"], "dst": ["tag:pdfdecode:443"] }
+  ]
+}
