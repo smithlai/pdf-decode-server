@@ -2,6 +2,7 @@
 
 > 給「照著做就好」的人。背景與 API 細節見 [README](../README.md)。
 > 路徑與名稱以尖括號標示的（例如 `<tailnet>`）請換成自己的值。
+> ⚠️ 目前只對 Muse（AI 助理）實測過；密碼只能 SSH 進 NAS 用 `vi` 編輯（沒有管理介面）；遮罩是盡力而為、不遮罩姓名、身分證只採中華民國規格。完整限制見 [README](../README.md) 開頭。
 
 **完成後的樣子**：Muse 把加密帳單 PDF 經 Tailscale 私人網路送到 NAS，NAS 解密、遮罩、轉成 Markdown 回傳，不留任何帳單內容。
 
@@ -111,6 +112,15 @@ curl -i http://<全名>/health           # 預期連不上
 ```
 公網（不在 tailnet）應解析不到全名。
 
+> 這一步是**選用**的：只有想在自己的 PC 上手動 `curl` 時，PC 才需要安裝 Tailscale 並登入同一個 tailnet。沒有裝的話可以跳過，改成 ① 看上面的 `logs tailscale` 出現 `got cert`，② 請 Muse 呼叫一次 `/health` 回 401，同樣能確認連線、憑證、驗證層都通。**一定要在 tailnet 內的只有 Muse。**
+
+### 註冊成功的樣子
+NAS 啟動後，回到 Tailscale 後台 **Machines** 頁面，應該看到 `nas-pdfdecode` 帶 `tag:pdfdecode`、`Expiry disabled`、狀態 `Connected`。Muse 加入並加 tag 之後，會再多一列 `muse`（`tag:muse`）：
+
+![Machines 頁面：nas-pdfdecode 與 muse（IP、帳號、本機名稱已遮蔽）](images/tailscale-machines.png)
+
+看不到 `nas-pdfdecode`，請見第 7 節疑難排解。
+
 ---
 
 ## 4. 放入帳單密碼
@@ -171,6 +181,7 @@ ls -l secrets/passwords/        # 確認權限 -rw-------（不要把內容印�
 | 容器讀不到 `secrets/` 的檔案 | `.env` 的 `APP_UID`／`APP_GID` 要等於 `id admin` 的值，且檔案權限 600、擁有者是該使用者 |
 | vi 刪不掉行尾字元 | ADM 的 vi 是 busybox 版。密碼改用第 4 節的 `cat` 方式輸入 |
 | 儲存 ACL 時語法錯誤 | 規則必須放在對應陣列的方括號**裡面**；尾端逗號可以有 |
+| Machines 頁面沒有 `nas-pdfdecode`，或 `logs tailscale` 沒有 `got cert` | 依序檢查：① `tailscale.env` 的 `TS_AUTHKEY` 是否完整、是否已過期（1 天）或已被用過 → 重新產生一把再 `sudo docker compose up -d`；② 產生 key 時有沒有勾 `tag:pdfdecode`，且 ACL 的 `tagOwners` 有這個 tag；③ DNS 頁面的 **HTTPS Certificates** 是否已 Enable；④ `sudo docker compose logs tailscale` 看錯誤訊息 |
 | 移除 allow-all 後 Muse 連不上 | Muse 沒有 `tag:muse`（Machines 頁面確認）。先加 tag，再收緊 |
 | 以全名連線 401、以短名／IP 沒反應 | 正常。服務只在全名上提供 HTTPS；短名、IP、http:// 都拿不到內容 |
 | 轉換結果有 `tables_not_detected` | 正常。多數銀行帳單沒有表格框線，已保留文字行 |

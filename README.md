@@ -1,10 +1,19 @@
 # PDF Decode — 私人帳單解密 API（ASUSTOR AS3102T）
 
-Muse 把銀行信用卡電子帳單的加密 PDF 送到 NAS；NAS 在記憶體內解密、遮罩敏感資訊、轉成 **Markdown** 回傳，**不保存**原始 PDF、解密 PDF、未遮罩內容或任何索引。帳單密碼只存在 NAS 本機。
+AI 助理（呼叫端，本專案以 Muse 實測，下稱 Muse）把銀行信用卡電子帳單的加密 PDF 送到自己的 NAS；NAS 在記憶體內解密、遮罩敏感資訊、轉成 **Markdown** 回傳，**不保存**原始 PDF、解密 PDF、未遮罩內容或任何索引。帳單密碼只存在 NAS 本機，Muse 不接觸密碼。
 
-> 想直接照步驟部署？請看 **[docs/QUICKSTART.md](docs/QUICKSTART.md)（懶人包）**。
+> 想直接照步驟部署？請看 **[docs/QUICKSTART.md](docs/QUICKSTART.md)（懶人包）**。授權：[MIT](LICENSE)。回報安全問題：[SECURITY.md](SECURITY.md)。
 
-> **範圍（v7）**：NAS 只做四件事：本機密碼檔解密 → 遮罩 → PDF 轉 Markdown（保留頁面順序與表格）→ 刪除暫存。不做各銀行交易 parser；交易解析、民國年轉換、退款正負號與索引由 Muse 負責。
+> **範圍**：NAS 只做四件事：本機密碼檔解密 → 遮罩 → PDF 轉 Markdown（保留頁面順序與表格）→ 刪除暫存。不做各銀行交易 parser；交易解析、民國年轉換、退款正負號與索引由 Muse 負責。
+
+## ⚠️ 使用前請先讀：目前的驗證程度與限制
+
+- **只對 Muse 實測過可行。** Muse 是作者自己使用的 AI 助理。本專案只用 HTTP multipart 與 JSON，理論上任何能發 HTTPS 請求的 AI 助理或腳本都能用，但**除了 Muse 之外都沒有實測**；換呼叫端時，API key 的保管、密碼對應的累積方式、錯誤重試策略可能需要自己調整。
+- **只用真實帳單驗證過國泰與玉山**（其餘 `bank` 值只是標籤，沒有針對該行版面實測）。只支援文字層 PDF；掃描檔不做 OCR，會回 `markdown_conversion_failed`。
+- **遮罩是規則式、盡力而為（best-effort），不是合規工具**，不保證抓到所有個資。**姓名不會遮罩**。身分證遮罩**只採中華民國身分證／居留證規格**（含檢查碼），其他國家的證號不支援。請自行評估是否能接受，並在把 Markdown 交給任何外部服務（含 LLM）前檢視結果。
+- **沒有密碼管理介面。** 新增、停用、修改密碼只能 SSH 進 NAS，用 `vi` 編輯 `secrets/passwords/` 底下的檔案（見〈密碼設定〉）。沒有網頁或 API 可以編輯，這是刻意的：密碼不經過網路。
+- 設計規模是**單人自用**：一次只處理一份 PDF，沒有多使用者、沒有帳號系統，只有一把共用 API key。
+- 部署步驟只在 ASUSTOR AS3102T（ADM 4.3.4）上驗證過；其他 NAS 或一般 Linux 主機應該能用 Docker Compose 跑，但需要自行調整。
 
 ## 架構
 
@@ -141,7 +150,7 @@ tailnet 內有其他裝置，**不能只靠「同一個 tailnet」當存取控�
 - [x] 合成加密 PDF 上傳成功。
 - [x] 處理後容器內 `/tmp` 為空（實測：處理多份後 `ls -la /tmp` 無任何檔案）。
 - [x] 記憶體（實測，處理數份合成帳單後的快照）：api 約 43MiB／256MiB、tailscale 約 15MiB／128MiB；真實大檔的峰值未測，有上限保護（5MB、40 頁、單次只處理一份）。
-- [x] v7 行為實測：`/health` 無 key 401、有 key 回數量；`preferred_password_profile_id` 正確或不存在（`pw_99`）皆成功並回傳實際的 `pw_01`。
+- [x] 密碼選擇行為實測：`/health` 無 key 401、有 key 回數量；`preferred_password_profile_id` 正確或不存在（`pw_99`）皆成功並回傳實際的 `pw_01`。
 - [ ] `muse` 已有 `tag:muse`；ACL 收緊後，非 Muse／非自己的裝置連不到 NAS 服務。
 - [ ] 路由器沒有任何 port forwarding；`docker compose ps` 顯示 api 沒有 publish 埠。
 
@@ -220,7 +229,7 @@ curl -H @$HOME/.pdfdecode_hdr \
 2. 確認憑證已就緒（上方驗證清單）。
 3. API key：使用者經 Muse 的安全輸入流程交付，不貼聊天。key 在 NAS 的 `secrets/api_key`。
 
-核准：Muse 已加入 tailnet 並經核准（2026-12-16），**不需再核准裝置**；只剩 **Muse 首次連到該 MagicDNS 全名時，使用者核准一次**。另外 `muse` 裝置需要有 `tag:muse`（見上方 ACL 章節的順序）。
+核准：Muse 的裝置要先加入 tailnet 並經核准，且需要有 `tag:muse`（見上方 ACL 章節的順序）；首次連到該 MagicDNS 全名時需由使用者核准一次。
 
 呼叫方式：
 - 逐份：一次送一份，收到回應再送下一份；以回應的 `file_sha256` 去重，批次可中斷，續傳時跳過已完成者。歷史帳單按需補處理。
